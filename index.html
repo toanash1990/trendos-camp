@@ -890,6 +890,22 @@ tr.res-on td{background:#fdf2f8}.res-card.res-on{outline:2px solid var(--pink,#c
 @media (max-width:720px){.occ-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.res-filters select,.res-filters input{flex:1 1 140px}.res-filters #res-search{width:100%;flex-basis:100%}}
 .occ-table td:nth-child(2),.res-table td:nth-child(2),.res-table td:nth-child(10),.res-table td:nth-child(11){white-space:nowrap}
 
+/* v6.11 room transfer */
+.tf-now{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:14px}
+.tf-now>div{background:var(--gray50,#f9fafb);border:1px solid var(--line,#e5e7eb);border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:2px;font-size:12px}
+.tf-now b{font-size:16px}.tf-same{font-size:13px;color:#15803d;margin:4px 0 8px}
+.tf-undo{margin-top:12px;padding:10px 12px;border-radius:10px;background:#fff7ed;border:1px solid #fed7aa;font-size:13px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.res-mv{font-size:11px;color:var(--gray500,#6b7280);white-space:nowrap}
+@media (max-width:720px){.tf-now{grid-template-columns:1fr}}
+
+/* v6.12 transfer rule, sub-lease booked/agreed/occupied */
+.tf-diff{border:1px solid #fed7aa;background:#fff7ed;border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:4px;font-size:13px}
+.sl-occ th.c{text-align:center}.sl-occ .sl-g1{background:#f8fafc}.sl-occ .sl-g2{background:#fdf4ff}.sl-occ .sl-g3{background:#f0fdf4}
+.sl-occ td.sl-over{color:#b91c1c;font-weight:700}
+.sl-occ tr.sl-warn td{background:#fff7ed;font-size:12px;color:#9a3412;padding-top:4px;padding-bottom:6px}.sl-occ tr.sl-warn span{display:inline-block;margin-right:14px}
+.sl-own{padding:10px 16px;font-size:13px;border-bottom:1px solid var(--line,#e5e7eb)}
+.sl-seg button{padding:4px 10px;font-size:12px}
+
 .auth-panel{position:relative}.auth-lang{position:absolute;top:16px;inset-inline-end:16px;border:1px solid var(--line);background:#fff;border-radius:18px;padding:6px 14px;font-size:13px;cursor:pointer;font-family:'Readex Pro',var(--font)}
 </style>
 <!-- Cloud database client (Supabase). Ignored in local demo mode. -->
@@ -1037,7 +1053,7 @@ const AUTH_LINK=(()=>{try{const h=new URLSearchParams((location.hash||'').replac
 //  When a future version changes the shape of the data, bump
 //  SCHEMA_VERSION and add a step to MIGRATIONS below.
 // ═════════════════════════════════════════════════════════════
-const APP_VERSION='6.10.0';
+const APP_VERSION='6.12.0';
 const SCHEMA_VERSION=6;
 const DB='trendos_v5';                 // local demo storage key (this browser only)
 const CFG_KEY='trendos_cloud_cfg';     // cloud settings saved in this browser (fallback when config.js is absent)
@@ -1832,7 +1848,7 @@ function computeMandays(periodStart,periodEnd,filterCompany){
       Object.entries(byComp).forEach(([compShort,compRes])=>{
         if(filterCompany&&compShort!==filterCompany)return;
         const roomCat=room.cat;const comp=db.companies.find(c=>c.short===compShort);if(!comp)return;
-        compRes.forEach(r=>{
+        compRes.forEach(r=>{const roomCat=r.billCat||room.cat; // a room move can keep the old billing type
           const want=residentService(r);const rateRow=getRate(comp.id,roomCat,want,day);const rate=rateRow?rateRow.priceExclVat:0;const svc=rateRow?rateRow.serviceType:want;
           const key=comp.id+'|'+roomCat+'|'+svc+'|'+rate;
           if(!results[key])results[key]={customerId:comp.id,companyShort:compShort,roomCat,serviceType:svc,tier:'',personDays:0,rate,amount:0};
@@ -1932,7 +1948,7 @@ ${['2x1','3x1','4x1','6x1'].map(cat=>{
 </div></div>
 </div></div>
 
-${can('movement','view')?(()=>{const t=today();const ins=db.residents.filter(r=>r.checkIn===t),outs=db.residents.filter(r=>r.checkOut===t);
+${can('movement','view')?(()=>{const t=today();const ins=db.residents.filter(r=>r.checkIn===t&&!r.transferFromId),outs=db.residents.filter(r=>r.checkOut===t&&!r.transferToId);
 const li=(r,k)=>`<tr><td><span class="badge ${k==='in'?'badge-green':'badge-orange'}">${k==='in'?'In':'Out'}</span></td><td>${esc(r.name)}</td><td>${esc(r.company)}</td><td>${esc(r.roomNo)}</td></tr>`;
 return`<div class="card"><div class="card-header"><span class="card-title">Movement today</span><button class="btn btn-sm btn-outline" onclick="openMovement('today')">Movement In / Out</button></div>
 <div class="card-body" style="display:flex;gap:28px;flex-wrap:wrap;padding-bottom:6px">
@@ -2352,8 +2368,8 @@ function movRange(p){
 function movData(p){
   const[from,to]=movRange(p);
   const ok=r=>{if(p.company&&r.company!==p.company)return false;if(p.block){const rm=getRoom(r.roomNo);if(!rm||rm.block!==p.block)return false}return true};
-  const ins=db.residents.filter(r=>ok(r)&&r.checkIn&&r.checkIn>=from&&r.checkIn<=to).sort((a,b)=>b.checkIn.localeCompare(a.checkIn)||a.roomNo.localeCompare(b.roomNo,undefined,{numeric:true}));
-  const outs=db.residents.filter(r=>ok(r)&&r.checkOut&&r.checkOut>=from&&r.checkOut<=to).sort((a,b)=>b.checkOut.localeCompare(a.checkOut)||a.roomNo.localeCompare(b.roomNo,undefined,{numeric:true}));
+  const ins=db.residents.filter(r=>ok(r)&&!r.transferFromId&&r.checkIn&&r.checkIn>=from&&r.checkIn<=to).sort((a,b)=>b.checkIn.localeCompare(a.checkIn)||a.roomNo.localeCompare(b.roomNo,undefined,{numeric:true}));
+  const outs=db.residents.filter(r=>ok(r)&&!r.transferToId&&r.checkOut&&r.checkOut>=from&&r.checkOut<=to).sort((a,b)=>b.checkOut.localeCompare(a.checkOut)||a.roomNo.localeCompare(b.roomNo,undefined,{numeric:true}));
   const days=dateRange(from,to).reverse();
   const daily=days.map(d=>{const i=ins.filter(r=>r.checkIn===d).length,o=outs.filter(r=>r.checkOut===d).length;return{d,i,o,net:i-o,camp:db.residents.filter(r=>ok(r)&&presentOn(r,d)).length}});
   return{from,to,ins,outs,daily};
@@ -2424,7 +2440,7 @@ function movPrint(){
   const w=window.open('','_blank');
   w.document.write(`<html><head><title>Movement In / Out ${D.from} ${D.to}</title><style>body{font-family:Arial,sans-serif;font-size:11px;padding:18px}h1{color:#1e3a5f;font-size:16px;margin:0}h2{font-size:13px;color:#1e3a5f;margin:18px 0 6px}p{color:#555}table{width:100%;border-collapse:collapse}th{background:#1e3a5f;color:#fff;padding:5px 7px;text-align:left}td{padding:4px 7px;border-bottom:1px solid #ddd}</style></head><body>
 <h1>Movement In / Out — ${esc(db.settings.company.nameEn)}</h1><p>${D.from===D.to?fmtDate(D.from):fmtDate(D.from)+' to '+fmtDate(D.to)}${p.company?' · '+esc(p.company):''}${p.block?' · Block '+esc(p.block):''} · Checked in ${D.ins.length} · Checked out ${D.outs.length} · Net ${D.ins.length-D.outs.length}</p>
-${t('Checked in',D.ins,'in')}${t('Checked out',D.outs,'out')}</body></html>`);
+${t('Checked in',D.ins,'in')}${t('Checked out',D.outs,'out')}${movTransfersPrint(D)}</body></html>`);
   w.document.close();setTimeout(()=>w.print(),300);
 }
 
@@ -4108,7 +4124,7 @@ async function _v5_buildNotifs(){
       if(buildNotifs._billed)list.push({i:'calcheck',t:`${label} closing has not started`,go:()=>{const el=document.getElementById('page-monthend');el._yr=pm.getFullYear();el._mo=pm.getMonth()+1;nav('monthend')}})}
     else{const n=db.closings.filter(c=>c.period===pd&&c.status!=='invoiced').length;if(n)list.push({i:'calcheck',t:`${label}: ${n} customer${n>1?'s':''} not invoiced yet`,go:()=>{const el=document.getElementById('page-monthend');el._yr=pm.getFullYear();el._mo=pm.getMonth()+1;nav('monthend')}})}
   }
-  if(can('movement','view')){const t=today();const i=db.residents.filter(r=>r.checkIn===t).length,o=db.residents.filter(r=>r.checkOut===t).length;if(i+o)list.push({i:'movement',t:`Today: ${i} checked in, ${o} checked out`,go:()=>openMovement('today')})}
+  if(can('movement','view')){const t=today();const i=db.residents.filter(r=>r.checkIn===t&&!r.transferFromId).length,o=db.residents.filter(r=>r.checkOut===t&&!r.transferToId).length;if(i+o)list.push({i:'movement',t:`Today: ${i} checked in, ${o} checked out`,go:()=>openMovement('today')})}
   return list;
 }
 async function refreshNotifs(){
@@ -5154,7 +5170,7 @@ function monthFacts(pd){
   const rev=can('revenue','view');Object.values(byCo).forEach(v=>{v.amount_sar=Math.round(v.amount_sar);if(!rev)delete v.amount_sar});
   const T=(db.maintenance||[]);const opened=T.filter(t=>t.reportedAt.slice(0,10)>=B.start&&t.reportedAt.slice(0,10)<=end);const fixed=T.filter(t=>t.fixedAt&&t.fixedAt.slice(0,10)>=B.start&&t.fixedAt.slice(0,10)<=end);
   return{month:B.label,days_counted:days.length,beds,average_in_camp:Math.round(occ.reduce((s,x)=>s+x,0)/Math.max(1,occ.length)),highest_in_camp:Math.max(0,...occ),lowest_in_camp:occ.length?Math.min(...occ):0,average_occupancy_pct:beds?Math.round(occ.reduce((s,x)=>s+x,0)/Math.max(1,occ.length)/beds*100):0,
-    check_ins:db.residents.filter(r=>r.checkIn>=B.start&&r.checkIn<=end).length,check_outs:db.residents.filter(r=>r.checkOut&&r.checkOut>=B.start&&r.checkOut<=end).length,
+    check_ins:db.residents.filter(r=>!r.transferFromId&&r.checkIn>=B.start&&r.checkIn<=end).length,check_outs:db.residents.filter(r=>!r.transferToId&&r.checkOut&&r.checkOut>=B.start&&r.checkOut<=end).length,
     by_company:byCo,...(rev?{total_billed_excl_vat_sar:Math.round(rows.reduce((s,r)=>s+r.amount,0))}:{}),
     maintenance:{faults_reported:opened.length,faults_fixed:fixed.length,average_days_to_fix:fixed.length?Math.round(fixed.reduce((s,t)=>s+tkAge(t),0)/fixed.length*10)/10:null,still_open_now:openTickets().length},
     closing:(db.closings||[]).filter(c=>c.period===pd).map(c=>({company:(c.companyShort||getCompany(c.customerId).short),status:c.status})),things_to_check_today:runChecks().map(f=>f.text)};
@@ -5842,12 +5858,12 @@ function mgData(R){
   const rooms=db.rooms.filter(isBillableRoom);const beds=rooms.reduce((s,r)=>s+r.beds,0);
   const res=db.residents.filter(r=>r.active!==false||r.checkOut);
   const occ=days.map(d=>activeResidents(d).length);
-  const ins=days.map(d=>res.filter(r=>r.checkIn===d).length),outs=days.map(d=>res.filter(r=>r.checkOut===d).length);
+  const ins=days.map(d=>res.filter(r=>r.checkIn===d&&!r.transferFromId).length),outs=days.map(d=>res.filter(r=>r.checkOut===d&&!r.transferToId).length);
   const now=activeResidents(today());const prevDay=(()=>{const x=new Date(R.from+'T00:00:00');x.setDate(x.getDate()-1);return ymd(x)})();
   const startCount=activeResidents(prevDay).length;
   const md=days.length&&(can('mandays','view')||can('revenue','view'))?computeMandays(R.from,to):[];
   const byCo={};const add=(s,k,v)=>{byCo[s]=byCo[s]||{short:s,inCamp:0,ins:0,outs:0,pd:0,amt:0};byCo[s][k]+=v};
-  now.forEach(r=>add(r.company,'inCamp',1));res.forEach(r=>{if(r.checkIn>=R.from&&r.checkIn<=to)add(r.company,'ins',1);if(r.checkOut&&r.checkOut>=R.from&&r.checkOut<=to)add(r.company,'outs',1)});
+  now.forEach(r=>add(r.company,'inCamp',1));res.forEach(r=>{if(!r.transferFromId&&r.checkIn>=R.from&&r.checkIn<=to)add(r.company,'ins',1);if(!r.transferToId&&r.checkOut&&r.checkOut>=R.from&&r.checkOut<=to)add(r.company,'outs',1)});
   md.forEach(r=>{add(r.companyShort,'pd',r.personDays);add(r.companyShort,'amt',r.amount)});
   const blocks=db.blocks.map(b=>{const R2=rooms.filter(r=>r.block===b.code);const B=R2.reduce((s,r)=>s+r.beds,0);return{code:b.code,name:b.name,sub:isSubLeaseRoom({block:b.code}),beds:B,occ:now.filter(x=>residentBlock(x)===b.code).length}}).filter(b=>b.beds);
   const cats={};rooms.forEach(r=>{cats[r.cat]=cats[r.cat]||{cat:r.cat,beds:0,occ:0};cats[r.cat].beds+=r.beds});now.forEach(x=>{const c=(getRoom(x.roomNo)||{}).cat;if(cats[c])cats[c].occ++});
@@ -7334,8 +7350,10 @@ openSLModal=function(sl){
 <div class="form-row">
 <div class="form-group"><label class="form-label req">Provider</label><select id="sl-prov">${db.subleaseProviders.map(p=>`<option value="${esc(p.id)}" ${sl&&sl.providerId===p.id?'selected':''}>${esc(p.name)}</option>`).join('')}</select></div>
 <div class="form-group"><label class="form-label req">Room type</label><select id="sl-cat">${['1x1','2x1','3x1','4x1','6x1'].map(c=>opt(c,c,sl&&sl.roomCategory===c)).join('')}</select></div>
-<div class="form-group"><label class="form-label req">No. of rooms</label><input type="number" id="sl-rooms" min="1" value="${sl?esc(sl.noOfRooms):1}"></div>
-<div class="form-group"><label class="form-label req">No. of beds</label><input type="number" id="sl-beds" min="1" value="${sl?esc(sl.beds):2}"></div>
+<div class="form-group"><label class="form-label req">Rooms booked from provider</label><input type="number" id="sl-rooms" min="1" value="${sl?esc(sl.noOfRooms):1}"></div>
+<div class="form-group"><label class="form-label req">Beds booked from provider</label><input type="number" id="sl-beds" min="1" value="${sl?esc(sl.beds):2}"></div>
+<div class="form-group"><label class="form-label">Rooms agreed with customer</label><input type="number" id="sl-crooms" min="0" value="${sl&&sl.clientRooms!=null?esc(sl.clientRooms):''}" placeholder="same as booked"></div>
+<div class="form-group"><label class="form-label">Beds agreed with customer</label><input type="number" id="sl-cbeds" min="0" value="${sl&&sl.clientBeds!=null?esc(sl.clientBeds):''}" placeholder="same as booked"></div>
 <div class="form-group"><label class="form-label req">Customer</label><select id="sl-client">${db.companies.filter(c=>coUsable(c)||(sl&&sl.clientId===c.id)).map(c=>`<option value="${esc(c.id)}" ${sl&&sl.clientId===c.id?'selected':''}>${esc(c.short)}</option>`).join('')}</select></div>
 <div class="form-group"><label class="form-label">Location / address</label><input id="sl-loc" value="${sl?esc(sl.location||''):''}" placeholder="e.g. Kawther, Jubail"></div>
 <div class="form-group"><label class="form-label req">Rent we pay (SAR, before VAT)</label><input type="number" id="sl-rent" step="0.01" min="0" value="${sl?esc(slRentAmount(sl)):''}"></div>
@@ -7350,7 +7368,7 @@ openSLModal=function(sl){
     if(!p||!c)return uiAlert('Choose the provider and the customer.');const rent=Number(g('sl-rent'));if(!(rent>=0)||g('sl-rent')==='')return uiAlert('Enter the rent we pay.');
     if(g('sl-to')&&g('sl-from')&&g('sl-to')<g('sl-from'))return uiAlert('The end date is before the start date.');
     const basis=g('sl-basis');
-    const obj={providerId:p.id,providerName:p.name,roomCategory:g('sl-cat'),noOfRooms:parseInt(g('sl-rooms'))||1,beds:parseInt(g('sl-beds'))||1,clientId:c.id,clientName:c.short,location:g('sl-loc').trim(),
+    const obj={providerId:p.id,providerName:p.name,roomCategory:g('sl-cat'),noOfRooms:parseInt(g('sl-rooms'))||1,beds:parseInt(g('sl-beds'))||1,clientRooms:g('sl-crooms')===''?null:Math.max(0,parseInt(g('sl-crooms'))||0),clientBeds:g('sl-cbeds')===''?null:Math.max(0,parseInt(g('sl-cbeds'))||0),clientId:c.id,clientName:c.short,location:g('sl-loc').trim(),
       rentAmount:rent,rentBasis:basis,ourCostPerBed:basis==='bedday'?rent:0,startDate:g('sl-from'),endDate:g('sl-to'),status:g('sl-status'),remarks:g('sl-rem').trim()};
     if(edit)Object.assign(sl,obj);else db.subleaseContracts.push(Object.assign({id:uid(),clientRatePerBed:0},obj));
     saveDB();closeModal();toast('Sub-lease contract saved','ok');v6rerender();
@@ -7627,6 +7645,303 @@ const _a17rr=renderReports;
 renderReports=function(el){_a17rr(el);if(!can('rooms','view'))return;const box=el.querySelector('.three-col');if(!box)return;
   box.insertAdjacentHTML('afterbegin',`<div class="card"><div class="card-header"><span class="card-title">${ico('building')} Room Occupancy</span></div><div class="card-body"><p style="font-size:12px;color:var(--gray500);margin-bottom:14px">Every room: total beds, occupied, free and occupancy %, with totals by block and room type. On a date or as a month average.</p><div style="display:flex;flex-direction:column;gap:8px"><button class="btn btn-primary" onclick="nav('occupancy')">Open report</button></div></div></div>`)};
 Object.assign(AR,{'Room Occupancy':'إشغال الغرف','Total beds (space)':'إجمالي الأسرّة (السعة)','Occupied beds':'الأسرّة المشغولة','Free beds':'الأسرّة الشاغرة','Occupancy':'نسبة الإشغال','Avg occupied beds':'متوسط الأسرّة المشغولة','By block':'حسب المبنى','By room type':'حسب نوع الغرفة','Vacant':'شاغرة','Partly':'مشغولة جزئياً','Full':'ممتلئة','Out of service':'خارج الخدمة','Month average':'متوسط الشهر','On a date':'في تاريخ','Clear filters':'مسح الفلاتر','Clear selection':'إلغاء التحديد'});
+
+// ═════════════════════════════════════════════════════════════
+//  v6.11 — ROOM TRANSFER
+//  Move a resident to another room without a check-out or a new check-in.
+//  Mandays continue without a break (the move day is billed once), invoices already issued do
+//  not change, and by default the customer keeps being billed at the old room type's price.
+//  Stored as two linked stays (old room up to the move day, new room from it) so occupancy,
+//  Daily Rental Records and room history stay correct day by day.
+// ═════════════════════════════════════════════════════════════
+function isTransferIn(r){return!!(r&&r.transferFromId)}
+function isTransferOut(r){return!!(r&&r.transferToId)}
+function tfBillCat(r){const rm=getRoom(r.roomNo);return r.billCat||(rm?rm.cat:'')}
+function openTransfer(id){
+  const r=db.residents.find(x=>x.id===id);if(!r||!can('residents','edit')||Store.readOnly)return;
+  if(!resIsAct(r))return uiAlert('Only residents who are in camp can be moved.');
+  const cur=getRoom(r.roomNo)||{};const t=today();
+  const prev=r.transferFromId&&db.residents.find(x=>x.id===r.transferFromId);
+  const canUndo=prev&&!r.checkOut&&!monthLocked(r.checkIn)&&isTransferOut(prev)&&prev.transferToId===r.id;
+  showModal(`Move room · ${esc(r.name)}`,`
+<div class="tf-now"><div><span class="text-muted">Now in</span><b>${esc(r.roomNo)}</b><span>${esc(cur.cat||'')} · Block ${esc(cur.block||'')}</span></div>
+<div><span class="text-muted">Customer</span><b>${esc(r.company)}</b><span>Iqama ${esc(r.docNo||'—')}</span></div>
+<div><span class="text-muted">Billed as</span><b>${esc(tfBillCat(r))}</b><span>in camp since ${fmtDate(r.checkIn)}</span></div></div>
+<div class="form-row">
+<div class="form-group"><label class="form-label req">Move date</label><input type="date" id="tf-date" value="${t}" min="${esc(r.checkIn)}" max="${t}" onchange="tfRooms('${jsa(r.id)}')"></div>
+<div class="form-group" style="grid-column:span 2"><label class="form-label req">New room</label><select id="tf-room" onchange="tfBill('${jsa(r.id)}')"></select></div>
+<div class="form-group"><label class="form-label">Reason</label><select id="tf-why">${['Customer request','Maintenance in the room','Room change by camp','Moving to sub-lease','Other'].map(x=>opt(x,x)).join('')}</select></div>
+<div class="form-group" style="grid-column:span 2"><label class="form-label">Note</label><input id="tf-note" placeholder="Optional"></div>
+</div>
+<div id="tf-bill"></div>
+<p class="auth-note">No check-out or check-in is recorded. Mandays continue without a break — the move day is billed once — and invoices already issued do not change.</p>
+${canUndo?`<div class="tf-undo">Moved here from ${esc(prev.roomNo)} on ${fmtDate(r.checkIn)} by mistake? <button class="btn btn-xs btn-outline" onclick="undoTransfer('${jsa(r.id)}')">Undo that move</button></div>`:''}`,
+  [{label:'Move resident',primary:true,action:()=>saveTransfer(r.id)},{label:'Cancel',action:closeModal}]);
+  tfRooms(r.id);
+}
+function tfRooms(id){
+  const r=db.residents.find(x=>x.id===id);const sel=document.getElementById('tf-room');if(!r||!sel)return;const d=document.getElementById('tf-date').value||today();
+  const keep=sel.value;sel.innerHTML='<option value="">Choose a room…</option>'+roomOptions(keep,d,r.id);
+  [...sel.options].forEach(o=>{if(o.value===r.roomNo){o.disabled=true;o.textContent+=' — current room'}});
+  if(keep&&keep!==r.roomNo)sel.value=keep;tfBill(id);
+}
+function tfBill(id){
+  const r=db.residents.find(x=>x.id===id);const box=document.getElementById('tf-bill');if(!r||!box)return;
+  const no=document.getElementById('tf-room').value;const nr=getRoom(no);const oldCat=tfBillCat(r);
+  if(!nr||nr.cat===oldCat){box.innerHTML=nr?`<div class="tf-same">Same room type (${esc(nr.cat)}) — billing does not change.</div>`:'';return}
+  const co=getCompanyByShort(r.company);const d=document.getElementById('tf-date').value||today();const seeP=can('rates','view');
+  const pr=cat=>{if(!seeP||!co)return'';const x=getRate(co.id,cat,residentService(r),d);return x?` · SAR ${fmt(x.priceExclVat)} / day`:' · no price agreed'};
+  box.innerHTML=`<div class="form-label">The new room is a different type. How should ${esc(r.company)} be billed?</div>
+<label class="chk-line"><input type="radio" name="tf-b" value="keep" checked> Keep billing as <b>${esc(oldCat)}</b>${pr(oldCat)} <span class="text-muted">— no change to the bill (recommended)</span></label>
+<label class="chk-line"><input type="radio" name="tf-b" value="new"> Bill as <b>${esc(nr.cat)}</b>${pr(nr.cat)} from ${fmtDate(d)}</label>`;
+}
+async function saveTransfer(id){
+  const r=db.residents.find(x=>x.id===id);if(!r||!resIsAct(r))return;
+  const d=document.getElementById('tf-date').value;const no=document.getElementById('tf-room').value;const nr=getRoom(no);
+  const why=document.getElementById('tf-why').value;const note=document.getElementById('tf-note').value.trim();
+  const b=(document.querySelector('input[name="tf-b"]:checked')||{}).value||'keep';
+  if(!nr)return uiAlert('Choose the new room.');if(no===r.roomNo)return uiAlert('That is the room the resident is in now.');
+  if(!d||d<r.checkIn)return uiAlert(`The move date cannot be before the check-in date (${fmtDate(r.checkIn)}).`);
+  if(d>today())return uiAlert('The move date cannot be in the future.');
+  if(monthLocked(d))return uiAlert(`${fmtDate(d)} is in a month already locked in Monthly Closing, so moving on that date would change locked mandays. Choose a date in an open month, or unlock the month first.`);
+  if(roomFree(no,d,r.id)<=0){
+    if(!canOverrideFull())return uiAlert(`Room ${no} has no free bed on ${fmtDate(d)}.`);
+    if(!await uiConfirm(`Room ${no} has no free bed on ${fmtDate(d)}. Move ${r.name} there anyway?`,{title:'Room is full',ok:'Move anyway'}))return;
+  }
+  const oldCat=tfBillCat(r);const billCat=b==='keep'&&nr.cat!==oldCat?oldCat:'';
+  const who=currentUser?currentUser.name:'';const fromNo=r.roomNo;
+  if(d===r.checkIn){ // moved on the day of check-in: just correct the room
+    r.roomNo=no;r.block=nr.block;if(billCat)r.billCat=billCat;else delete r.billCat;
+    (r.moves=r.moves||[]).push({date:d,from:fromNo,to:no,reason:why,note,by:who,at:nowISO()});
+  }else{
+    const n=JSON.parse(JSON.stringify(r));
+    Object.assign(n,{id:uid(),roomNo:no,block:nr.block,checkIn:d,checkOut:'',active:true,transferFromId:r.id,transferFrom:fromNo,moveReason:why,moveNote:note,movedBy:who,movedAt:nowISO()});
+    delete n.transferToId;delete n.transferTo;delete n.checkoutReason;if(billCat)n.billCat=billCat;else delete n.billCat;
+    Object.assign(r,{checkOut:d,active:false,transferToId:n.id,transferTo:no,checkoutReason:'Room transfer'});
+    delete r.handover; // items given at check-in move with the resident
+    db.residents.splice(db.residents.indexOf(r)+1,0,n);
+  }
+  saveDB();closeModal();toast(`${r.name} moved ${fromNo} → ${no}`,'ok');v6rerender();
+}
+async function undoTransfer(id){
+  const n=db.residents.find(x=>x.id===id);const r=n&&db.residents.find(x=>x.id===n.transferFromId);
+  if(!n||!r||n.checkOut||r.transferToId!==n.id)return uiAlert('This move can no longer be undone.');
+  if(monthLocked(n.checkIn))return uiAlert('The month of this move is locked in Monthly Closing.');
+  if(!await uiConfirm(`${n.name} goes back to room ${r.roomNo} as if the move to ${n.roomNo} never happened.`,{title:'Undo move?',ok:'Undo move'}))return;
+  r.checkOut='';r.active=true;delete r.transferToId;delete r.transferTo;delete r.checkoutReason;if(n.handover)r.handover=n.handover;
+  db.residents=db.residents.filter(x=>x!==n);saveDB();closeModal();toast(`${r.name} is back in ${r.roomNo}`,'ok');v6rerender();
+}
+// residents list: moved-out stays are not check-outs
+const _a18rf=resFiltered;
+resFiltered=function(el){const o=_a18rf(el);if(o.f.active==='inactive')o.list=o.list.filter(r=>!isTransferOut(r));return o};
+const _a18rr=renderResidents;
+renderResidents=function(el){
+  _a18rr(el);if(!el)return;const ed=can('residents','edit');const L=resFiltered(el).list;const byId={};L.forEach(r=>byId[r.id]=r);
+  // add Move buttons and moved-from / moved-to notes
+  el.querySelectorAll('.res-table tbody tr').forEach((tr,i)=>{const r=L[i];if(!r)return;const c=tr.cells;if(c.length<13)return;
+    if(isTransferIn(r))c[9].insertAdjacentHTML('beforeend',`<div class="res-mv">↪ from ${esc(r.transferFrom)}</div>`);
+    if(isTransferOut(r))c[10].innerHTML=`<span class="badge badge-gray">Moved</span><div class="res-mv">→ ${esc(r.transferTo)} · ${fmtDate(r.checkOut)}</div>`;
+    if(ed&&resIsAct(r))c[12].insertAdjacentHTML('beforeend',`<button class="btn btn-xs btn-ghost" onclick="openTransfer('${jsa(r.id)}')">Move room</button>`)});
+  el.querySelectorAll('.res-cards .res-card').forEach((card,i)=>{const r=L[i];if(!r)return;
+    if(isTransferIn(r)){const m=card.querySelector('.rc-meta');if(m)m.insertAdjacentHTML('beforeend',`<br>↪ Moved from ${esc(r.transferFrom)} on ${fmtDate(r.checkIn)}`)}
+    if(ed&&resIsAct(r)){const a=card.querySelector('.rc-actions');if(a)a.insertAdjacentHTML('beforeend',`<button class="btn btn-sm btn-outline" onclick="openTransfer('${jsa(r.id)}')">Move room</button>`)}});
+};
+// movement report: room moves are listed on their own, not as check-ins / check-outs
+function movTransfers(from,to,p){return db.residents.filter(r=>isTransferIn(r)&&r.checkIn>=from&&r.checkIn<=to&&(!p||((!p.company||r.company===p.company)&&(!p.block||(getRoom(r.roomNo)||{}).block===p.block||(getRoom(r.transferFrom)||{}).block===p.block)))).sort((a,b)=>b.checkIn.localeCompare(a.checkIn))}
+const _a18mv=renderMovement;
+renderMovement=function(el){_a18mv(el);try{const p=el._p||{};const[from,to]=movRange(p);const T=movTransfers(from,to,p);
+  el.insertAdjacentHTML('beforeend',`<div class="card"><div class="card-header"><span class="card-title">⇄ Room moves (${T.length})</span><span class="text-muted" style="font-size:12px">Not counted as check-ins or check-outs</span></div><div class="scroll-x"><table><thead><tr><th>Date</th><th>Name</th><th>Iqama</th><th>Company</th><th>From</th><th>To</th><th>Reason</th><th>By</th></tr></thead><tbody>
+${T.map(r=>`<tr><td>${fmtDate(r.checkIn)}</td><td>${esc(r.name)}</td><td class="mono">${esc(r.docNo||'')}</td><td>${esc(r.company)}</td><td>${esc(r.transferFrom)}</td><td class="fw-bold">${esc(r.roomNo)}</td><td>${esc(r.moveReason||'')}${r.moveNote?' · '+esc(r.moveNote):''}</td><td>${esc(r.movedBy||'')}</td></tr>`).join('')||'<tr><td colspan="8" class="text-center text-muted">No room moves in this period</td></tr>'}</tbody></table></div></div>`)}catch(e){console.warn(e)}};
+function movTransfersPrint(D){const T=movTransfers(D.from,D.to,document.getElementById('page-movement')._p||{});return`<h2>Room moves (${T.length})</h2><table><thead><tr><th>Date</th><th>Name</th><th>Iqama</th><th>Company</th><th>From</th><th>To</th><th>Reason</th></tr></thead><tbody>${T.map(r=>`<tr><td>${fmtDate(r.checkIn)}</td><td>${esc(r.name)}</td><td>${esc(r.docNo||'')}</td><td>${esc(r.company)}</td><td>${esc(r.transferFrom)}</td><td>${esc(r.roomNo)}</td><td>${esc(r.moveReason||'')}</td></tr>`).join('')||'<tr><td colspan="7">None</td></tr>'}</tbody></table>`}
+Object.assign(AR,{'Move room':'نقل الغرفة','Move resident':'نقل المقيم','Move date':'تاريخ النقل','New room':'الغرفة الجديدة','Moved':'تم النقل','Undo that move':'التراجع عن النقل','Room moves':'نقل الغرف'});
+
+// ═════════════════════════════════════════════════════════════
+//  v6.12 — TRANSFER RULE · SUB-LEASE BOOKED / AGREED / OCCUPIED · PROFIT BY PLACE
+//  1. Room move to the SAME room type: a move (no effect on mandays or invoices).
+//     Move to a DIFFERENT room type: recorded as a check-out and a check-in, billed at the new type
+//     from the move date (the move day is billed once).
+//  2. Sub-lease contracts: rooms/beds booked from the provider, rooms/beds agreed with the customer,
+//     and what is really occupied are shown side by side, with warnings when they do not match.
+//  3. Management: revenue, rent and profit for the own camp and for each sub-lease contract.
+// ═════════════════════════════════════════════════════════════
+
+// ─── 1. transfer rule ───
+function isCatChangeIn(r){return!!(r&&r.catChangeFromId)}
+function isCatChangeOut(r){return!!(r&&r.catChangeToId)}
+tfBill=function(id){
+  const r=db.residents.find(x=>x.id===id);const box=document.getElementById('tf-bill');if(!r||!box)return;
+  const no=document.getElementById('tf-room').value;const nr=getRoom(no);const oldCat=tfBillCat(r);const d=document.getElementById('tf-date').value||today();
+  const note=document.querySelector('#active-modal .tf-note');
+  if(!nr){box.innerHTML='';if(note)note.textContent='Choose the new room.';return}
+  if(nr.cat===oldCat){box.innerHTML=`<div class="tf-same">${ico('check')} Same room type (${esc(nr.cat)}) — this is a room move. Mandays and invoices do not change.</div>`;
+    if(note)note.textContent='No check-out or check-in is recorded. Mandays continue without a break — the move day is billed once.';return}
+  const co=getCompanyByShort(r.company);const seeP=can('rates','view');
+  const pr=cat=>{if(!seeP||!co)return'';const x=getRate(co.id,cat,residentService(r),d);return x?` (SAR ${fmt(x.priceExclVat)} / day)`:' (no price agreed)'};
+  box.innerHTML=`<div class="tf-diff"><b>Different room type: ${esc(oldCat)}${pr(oldCat)} → ${esc(nr.cat)}${pr(nr.cat)}</b>
+<span>This is recorded as a <b>check-out</b> from ${esc(r.roomNo)} and a <b>check-in</b> to ${esc(nr.no)} on ${fmtDate(d)}. ${esc(r.company)} is billed as ${esc(nr.cat)} from that date. The move day is billed once, at the new type.</span></div>`;
+  if(note)note.textContent='Shown on Movement In / Out as a check-out and a check-in.';
+};
+const _a19ot=openTransfer;
+openTransfer=function(id){
+  _a19ot(id);const m=document.querySelector('#active-modal');if(!m)return;
+  const n=m.querySelector('.auth-note');if(n)n.classList.add('tf-note');
+  const r=db.residents.find(x=>x.id===id);const prev=r&&r.catChangeFromId&&db.residents.find(x=>x.id===r.catChangeFromId);
+  if(prev&&!r.checkOut&&prev.catChangeToId===r.id&&!monthLocked(r.checkIn)){const mb=m.querySelector('.modal-body');if(mb&&!mb.querySelector('.tf-undo'))mb.insertAdjacentHTML('beforeend',`<div class="tf-undo">Moved here from ${esc(prev.roomNo)} on ${fmtDate(r.checkIn)} by mistake? <button class="btn btn-xs btn-outline" onclick="undoTransfer('${jsa(r.id)}')">Undo that move</button></div>`)}
+  tfBill(id);
+};
+const _a19st=saveTransfer;
+saveTransfer=async function(id){
+  const r=db.residents.find(x=>x.id===id);if(!r||!resIsAct(r))return;
+  const no=document.getElementById('tf-room').value;const nr=getRoom(no);
+  if(!nr||nr.cat===tfBillCat(r))return _a19st(id); // same room type: a move
+  const d=document.getElementById('tf-date').value;const why=document.getElementById('tf-why').value;const note=document.getElementById('tf-note').value.trim();
+  if(no===r.roomNo)return uiAlert('That is the room the resident is in now.');
+  if(!d||d<r.checkIn)return uiAlert(`The move date cannot be before the check-in date (${fmtDate(r.checkIn)}).`);
+  if(d>today())return uiAlert('The move date cannot be in the future.');
+  if(monthLocked(d))return uiAlert(`${fmtDate(d)} is in a month already locked in Monthly Closing. Choose a date in an open month, or unlock the month first.`);
+  if(roomFree(no,d,r.id)<=0){
+    if(!canOverrideFull())return uiAlert(`Room ${no} has no free bed on ${fmtDate(d)}.`);
+    if(!await uiConfirm(`Room ${no} has no free bed on ${fmtDate(d)}. Move ${r.name} there anyway?`,{title:'Room is full',ok:'Move anyway'}))return;
+  }
+  const who=currentUser?currentUser.name:'';const fromNo=r.roomNo,oldCat=tfBillCat(r);
+  if(d===r.checkIn){ // same day as check-in: correct the room
+    r.roomNo=no;r.block=nr.block;delete r.billCat;(r.moves=r.moves||[]).push({date:d,from:fromNo,to:no,reason:why,note,by:who,at:nowISO()});
+  }else{
+    const n=JSON.parse(JSON.stringify(r));
+    Object.assign(n,{id:uid(),roomNo:no,block:nr.block,checkIn:d,checkOut:'',active:true,catChangeFromId:r.id,transferFrom:fromNo,moveReason:why,moveNote:note,movedBy:who,movedAt:nowISO()});
+    ['transferToId','transferTo','transferFromId','catChangeToId','checkoutReason','billCat','moves'].forEach(k=>delete n[k]);
+    Object.assign(r,{checkOut:d,active:false,catChangeToId:n.id,transferTo:no,checkoutReason:`Moved to room ${no} (room type ${oldCat} → ${nr.cat})`});
+    delete r.handover;
+    db.residents.splice(db.residents.indexOf(r)+1,0,n);
+    (db.movements=db.movements||[]).push({id:uid(),date:d,type:'checkout',residentId:r.id,residentName:r.name,company:r.company,roomNo:fromNo,category:'Room type change',remarks:`→ ${no}`,by:who,at:nowISO()});
+  }
+  saveDB();closeModal();toast(`${r.name}: checked out of ${fromNo} and checked in to ${no} (${nr.cat})`,'ok');v6rerender();
+};
+const _a19ut=undoTransfer;
+undoTransfer=async function(id){
+  const n=db.residents.find(x=>x.id===id);if(!n||!n.catChangeFromId)return _a19ut(id);
+  const r=db.residents.find(x=>x.id===n.catChangeFromId);
+  if(!r||n.checkOut||r.catChangeToId!==n.id)return uiAlert('This move can no longer be undone.');
+  if(monthLocked(n.checkIn))return uiAlert('The month of this move is locked in Monthly Closing.');
+  if(!await uiConfirm(`${n.name} goes back to room ${r.roomNo} as if the move to ${n.roomNo} never happened.`,{title:'Undo move?',ok:'Undo move'}))return;
+  r.checkOut='';r.active=true;delete r.catChangeToId;delete r.transferTo;delete r.checkoutReason;if(n.handover)r.handover=n.handover;
+  db.residents=db.residents.filter(x=>x!==n);db.movements=(db.movements||[]).filter(m=>!(m.residentId===r.id&&m.category==='Room type change'&&m.date===n.checkIn));
+  saveDB();closeModal();toast(`${r.name} is back in ${r.roomNo}`,'ok');v6rerender();
+};
+// list room-type changes with the room moves (they still count as check-out / check-in)
+const _a19mt=movTransfers;
+movTransfers=function(from,to,p){
+  const a=_a19mt(from,to,p);
+  const b=db.residents.filter(r=>isCatChangeIn(r)&&r.checkIn>=from&&r.checkIn<=to&&(!p||((!p.company||r.company===p.company)&&(!p.block||(getRoom(r.roomNo)||{}).block===p.block||(getRoom(r.transferFrom)||{}).block===p.block))))
+    .map(r=>Object.assign(Object.create(r),{moveReason:`Room type changed (${(getRoom(r.transferFrom)||{}).cat||'?'} → ${(getRoom(r.roomNo)||{}).cat||'?'}) — counted as check-out / check-in${r.moveReason?' · '+r.moveReason:''}`}));
+  return[...a,...b].sort((x,y)=>y.checkIn.localeCompare(x.checkIn));
+};
+const _a19rr=renderResidents;
+renderResidents=function(el){
+  _a19rr(el);if(!el)return;const L=resFiltered(el).list;
+  el.querySelectorAll('.res-table tbody tr').forEach((tr,i)=>{const r=L[i];if(!r)return;const c=tr.cells;if(c.length<13)return;
+    if(isCatChangeIn(r))c[9].insertAdjacentHTML('beforeend',`<div class="res-mv">↪ from ${esc(r.transferFrom)} (new room type)</div>`);
+    if(isCatChangeOut(r))c[10].insertAdjacentHTML('beforeend',`<div class="res-mv">→ ${esc(r.transferTo)} (new room type)</div>`)});
+};
+
+// ─── 2. sub-lease: where is each room, and what is booked / agreed / occupied ───
+function slContractOfBlock(b){
+  if(!b||b.type!=='sublease')return null;const C=db.subleaseContracts||[];
+  return(b.contractId&&C.find(c=>c.id===b.contractId))||C.find(c=>c.providerId===b.providerId&&c.status==='active')||null;
+}
+function placeOfRoom(room){
+  const b=room&&getBlock(room.block);if(!b||b.type!=='sublease')return'own';
+  const c=slContractOfBlock(b);return c?c.id:'blk:'+b.code;
+}
+function placeLabel(key){
+  if(key==='own')return'Own camp';if(key.startsWith('blk:'))return`Sub-lease block ${key.slice(4)} (no contract linked)`;
+  const c=(db.subleaseContracts||[]).find(x=>x.id===key);return c?`${c.providerName}${c.location?' · '+c.location:''}`:'Sub-lease';
+}
+// one pass over the days: occupancy (staying that night) and billing (billed that day) per place
+function placeData(from,to){
+  const days=from&&to&&from<=to?dateRange(from,to):[];const P={};
+  const get=k=>P[k]=P[k]||{key:k,label:placeLabel(k),bedNights:0,maxBeds:0,maxRooms:0,roomDays:0,pd:0,rev:0,cos:{},todayBeds:0,todayRooms:0,rooms:new Set()};
+  get('own');(db.subleaseContracts||[]).filter(c=>c.status!=='cancelled').forEach(c=>get(c.id));
+  db.rooms.filter(isBillableRoom).forEach(rm=>{const p=get(placeOfRoom(rm));p.rooms.add(rm.no)});
+  const comp={};db.companies.forEach(c=>comp[c.short]=c);
+  days.forEach(d=>{
+    const beds={},rooms={};
+    db.residents.forEach(r=>{if(!presentOn(r,d))return;const rm=getRoom(r.roomNo);if(!isBillableRoom(rm))return;const k=placeOfRoom(rm);beds[k]=(beds[k]||0)+1;(rooms[k]=rooms[k]||new Set()).add(rm.no);get(k).cos[r.company]=1});
+    Object.keys(P).forEach(k=>{const p=P[k];const b=beds[k]||0,n=rooms[k]?rooms[k].size:0;p.bedNights+=b;p.roomDays+=n;if(b>p.maxBeds)p.maxBeds=b;if(n>p.maxRooms)p.maxRooms=n;if(d===days[days.length-1]){p.todayBeds=b;p.todayRooms=n}});
+    billedResidents(d).forEach(r=>{const rm=getRoom(r.roomNo);if(!isBillableRoom(rm))return;const co=comp[r.company];if(!co)return;const k=placeOfRoom(rm);const p=get(k);
+      const x=getRate(co.id,r.billCat||rm.cat,residentService(r),d);p.pd++;p.rev+=x?+x.priceExclVat:0});
+  });
+  const n=days.length||1;
+  return Object.values(P).map(p=>{const c=(db.subleaseContracts||[]).find(x=>x.id===p.key);
+    const roomsSet=[...p.rooms];const bedsSet=roomsSet.reduce((t,no)=>t+((getRoom(no)||{}).beds||0),0);
+    return Object.assign(p,{contract:c||null,avgBeds:p.bedNights/n,avgRooms:p.roomDays/n,rev:round2(p.rev),cos:Object.keys(p.cos).sort(),roomsSetUp:roomsSet.length,bedsSetUp:bedsSet,
+      bookedRooms:c?+c.noOfRooms||0:null,bookedBeds:c?+c.beds||0:null,agreedRooms:c?(c.clientRooms!=null&&c.clientRooms!==''?+c.clientRooms:+c.noOfRooms||0):null,agreedBeds:c?(c.clientBeds!=null&&c.clientBeds!==''?+c.clientBeds:+c.beds||0):null,days:days.length})})
+    .filter(p=>p.key==='own'||p.roomsSetUp||p.pd||p.contract);
+}
+function slWarnings(p){
+  const w=[];if(!p.contract){if(p.key!=='own'&&p.pd)w.push('No sub-lease contract linked to this block, so its rent is unknown');return w}
+  if(p.agreedRooms>p.bookedRooms)w.push(`Agreed ${p.agreedRooms} rooms with the customer but booked only ${p.bookedRooms} — ${p.agreedRooms-p.bookedRooms} short`);
+  if(p.agreedBeds>p.bookedBeds)w.push(`Agreed ${p.agreedBeds} beds but booked only ${p.bookedBeds}`);
+  if(p.maxRooms>p.bookedRooms)w.push(`Up to ${p.maxRooms} rooms occupied, only ${p.bookedRooms} booked`);
+  if(p.maxBeds>p.bookedBeds)w.push(`Up to ${p.maxBeds} beds occupied, only ${p.bookedBeds} booked`);
+  if(p.roomsSetUp>p.bookedRooms)w.push(`${p.roomsSetUp} rooms set up in Trendos for this contract, ${p.bookedRooms} booked`);
+  if(!p.roomsSetUp)w.push('No rooms set up for this contract — create its block on the Sub-Lease screen');
+  return w;
+}
+function slTableHTML(L,opts){
+  const o=Object.assign({money:false,month:false},opts||{});const S=L.filter(p=>p.key!=='own');
+  if(!S.length)return'<p class="text-muted" style="padding:12px 16px">No sub-lease contracts.</p>';
+  const num=v=>v==null?'—':(Math.round(v*10)/10).toLocaleString('en-US');
+  return`<div class="scroll-x"><table class="sl-occ"><thead><tr><th rowspan="2">Sub-lease</th><th rowspan="2">Customer</th><th colspan="2" class="c sl-g1">Booked from provider</th><th colspan="2" class="c sl-g2">Agreed with customer</th><th colspan="2" class="c sl-g3">${o.month?'Occupied (max in month)':'Occupied today'}</th>${o.month?'<th rowspan="2" class="text-right">Person-days</th>':''}<th rowspan="2" class="text-right">Occupancy</th>${o.money?'<th rowspan="2" class="text-right">Amount (SAR)</th>':''}</tr>
+<tr><th class="text-right sl-g1">Rooms</th><th class="text-right sl-g1">Beds</th><th class="text-right sl-g2">Rooms</th><th class="text-right sl-g2">Beds</th><th class="text-right sl-g3">Rooms</th><th class="text-right sl-g3">Beds</th></tr></thead><tbody>
+${S.map(p=>{const w=slWarnings(p);const oR=o.month?p.maxRooms:p.todayRooms,oB=o.month?p.maxBeds:p.todayBeds;const base=p.bookedBeds||p.bedsSetUp;const pct=base?Math.round((o.month?p.avgBeds:p.todayBeds)/base*100):0;
+  const bad=(v,lim)=>lim!=null&&v>lim?' sl-over':'';
+  return`<tr><td class="fw-bold">${esc(p.label)}${p.contract?`<div class="text-muted" style="font-size:11px;font-weight:400">${esc(p.contract.roomCategory||'')}${p.contract.startDate?' · from '+fmtDate(p.contract.startDate):''}</div>`:''}</td><td style="font-size:12px">${esc(p.contract?p.contract.clientName||'':'')}${p.cos.length&&(!p.contract||p.cos.some(c=>c!==p.contract.clientName))?`<div class="text-muted">in rooms: ${p.cos.map(esc).join(', ')}</div>`:''}</td>
+<td class="num sl-g1">${num(p.bookedRooms)}</td><td class="num sl-g1">${num(p.bookedBeds)}</td><td class="num sl-g2${bad(p.agreedRooms,p.bookedRooms)}">${num(p.agreedRooms)}</td><td class="num sl-g2${bad(p.agreedBeds,p.bookedBeds)}">${num(p.agreedBeds)}</td>
+<td class="num sl-g3${bad(oR,p.bookedRooms)}">${oR}</td><td class="num sl-g3${bad(oB,p.bookedBeds)}">${oB}</td>${o.month?`<td class="num">${p.pd.toLocaleString('en-US')}</td>`:''}<td class="num">${pct}%</td>${o.money?`<td class="num">${fmt(p.rev)}</td>`:''}</tr>
+${w.length?`<tr class="sl-warn"><td colspan="${9+(o.month?1:0)+(o.money?1:0)}">${w.map(x=>`<span>⚠ ${esc(x)}</span>`).join('')}</td></tr>`:''}`}).join('')}</tbody></table></div>`;
+}
+// sub-lease screen: counts only (no money)
+const _a19sl=renderSublease;
+renderSublease=function(el){
+  _a19sl(el);try{const L=placeData(today(),today());const B=periodBounds(today().slice(0,7));const M=placeData(B.start,today());
+    const hdr=el.querySelector('.page-header');const html=`<div class="card"><div class="card-header" style="flex-wrap:wrap;gap:8px"><span class="card-title">${ico('layers')} Booked · agreed · occupied</span>
+<span class="seg sl-seg"><button class="${el._slm?'':'on'}" onclick="document.getElementById('page-sublease')._slm=0;renderSublease(document.getElementById('page-sublease'))">Today</button><button class="${el._slm?'on':''}" onclick="document.getElementById('page-sublease')._slm=1;renderSublease(document.getElementById('page-sublease'))">${esc(B.label)} so far</button></span></div>
+${slTableHTML(el._slm?M:L,{month:!!el._slm})}<p class="auth-note" style="padding:0 16px 12px">Booked = rooms and beds we rent from the provider. Agreed = what we promised the customer. Occupied = residents staying in those rooms. Red numbers are more than we booked.</p></div>`;
+    if(hdr)hdr.insertAdjacentHTML('afterend',html);}catch(e){console.warn('sublease occupancy',e)}
+};
+// mandays report: own camp and each sub-lease shown separately
+const _a19md=renderMandays;
+renderMandays=function(el){
+  _a19md(el);try{const pd=`${el._yr}-${String(el._mo).padStart(2,'0')}`;const B=periodBounds(pd);const to=B.end>today()?today():B.end;if(B.start>to)return;
+    const L=placeData(B.start,to);if(!L.some(p=>p.key!=='own'))return;const own=L.find(p=>p.key==='own');const money=can('rates','view')||can('revenue','view');
+    el.insertAdjacentHTML('beforeend',`<div class="card"><div class="card-header"><span class="card-title">${ico('layers')} Own camp and sub-lease · ${esc(B.label)}${B.end>today()?' (to date)':''}</span></div>
+<div class="sl-own"><b>Own camp</b> · ${own?own.pd.toLocaleString('en-US'):0} person-days · up to ${own?own.maxRooms:0} rooms / ${own?own.maxBeds:0} beds occupied${money&&own?` · SAR ${fmt(own.rev)}`:''}</div>
+${slTableHTML(L,{month:true,money})}<p class="auth-note" style="padding:0 16px 12px">${el._co?'Shows all customers. ':''}Billing above does not change: residents in sub-lease rooms are billed at their customer’s normal prices.</p></div>`);
+  }catch(e){console.warn('mandays sublease',e)}
+};
+
+// ─── 3. management: profit by place ───
+function slRentFor(c,from,to){
+  if(!c||c.status==='cancelled'||(c.status!=='active'&&!c.endDate))return 0;const days=from<=to?dateRange(from,to):[];const b=slRentBasis(c),amt=slRentAmount(c);let a=0;
+  days.forEach(d=>{if((c.startDate&&d<c.startDate)||(c.endDate&&d>c.endDate))return;a+=b==='month'?amt/dimOf(d):b==='year'?amt/diyOf(d):amt*(+c.beds||0)});return round2(a);
+}
+function campRentFor(from,to){const rc=rentCost(from,to);return rc.camp}
+const _a19ph=profitHTML;
+profitHTML=function(D,det){
+  let h=_a19ph(D,det);try{const R=D.R;const L=placeData(R.from,D.to);const n=L[0]?L[0].days||1:1;
+    const rows=L.map(p=>{const rent=p.key==='own'?campRentFor(R.from,D.to):p.contract?slRentFor(p.contract,R.from,D.to):0;const base=p.key==='own'?p.bedsSetUp:(p.bookedBeds||p.bedsSetUp);
+      return{label:p.label,own:p.key==='own',rev:p.rev,rent,profit:round2(p.rev-rent),occ:base?Math.round(p.avgBeds/base*100):0,avg:p.avgBeds,beds:base,noRent:p.key!=='own'&&!p.contract}});
+    const cat=round2(D.catAmt||0);const T=rows.reduce((t,r)=>({rev:t.rev+r.rev,rent:t.rent+r.rent}),{rev:cat,rent:0});
+    const tb=`<div class="scroll-x"><table style="margin-top:14px" class="pf-place"><thead><tr><th>Profit by place</th><th class="text-right">Beds</th><th class="text-right">Avg occupied</th><th class="text-right">Occupancy</th><th class="text-right">Revenue</th><th class="text-right">Rent</th><th class="text-right">Profit after rent</th><th class="text-right">Margin</th></tr></thead><tbody>
+${rows.map(r=>`<tr><td class="fw-bold">${esc(r.label)} <span class="badge ${r.own?'badge-navy':'badge-orange'}">${r.own?'own':'sub-lease'}</span>${r.noRent?' <span class="badge badge-red">no contract</span>':''}</td><td class="num">${r.beds||'—'}</td><td class="num">${(Math.round(r.avg*10)/10).toLocaleString('en-US')}</td><td class="num">${r.occ}%</td><td class="num">${fmt(r.rev,0)}</td><td class="num">${fmt(r.rent,0)}</td><td class="num ${r.profit<0?'text-red':''}">${fmt(r.profit,0)}</td><td class="num">${r.rev?Math.round(r.profit/r.rev*100)+'%':'—'}</td></tr>`).join('')}
+${cat?`<tr><td class="fw-bold">Catering <span class="badge badge-teal">food</span></td><td></td><td></td><td></td><td class="num">${fmt(cat,0)}</td><td class="num">—</td><td class="num">${fmt(cat,0)}</td><td class="num">—</td></tr>`:''}</tbody>
+<tfoot><tr><td>Total</td><td></td><td></td><td></td><td class="num">${fmt(T.rev,0)}</td><td class="num">${fmt(T.rent,0)}</td><td class="num">${fmt(T.rev-T.rent,0)}</td><td class="num">${T.rev?Math.round((T.rev-T.rent)/T.rev*100)+'%':'—'}</td></tr></tfoot></table></div>`;
+    const i=h.lastIndexOf('<p class="mg-note">');if(i>0)h=h.slice(0,i)+tb+h.slice(i);
+  }catch(e){console.warn('profit by place',e)}return h;
+};
+
+Object.assign(AR,{'Booked · agreed · occupied':'المحجوز · المتفق عليه · المشغول','Booked from provider':'محجوز من المؤجر','Agreed with customer':'متفق عليه مع العميل','Occupied today':'مشغول اليوم','Own camp and sub-lease':'السكن الخاص والإيجار من الباطن','Profit by place':'الربح حسب الموقع','Rooms booked from provider':'الغرف المحجوزة من المؤجر','Beds booked from provider':'الأسرّة المحجوزة من المؤجر','Rooms agreed with customer':'الغرف المتفق عليها مع العميل','Beds agreed with customer':'الأسرّة المتفق عليها مع العميل'});
 
 Lang.apply();if(Lang.cur==='ar')trTree(document.body);(()=>{const b=document.getElementById('auth-lang');if(b)b.textContent=Lang.cur==='ar'?'English':'العربية'})();
 const _v6nav=nav;nav=function(p){if(p==='rates')p='companies';document.body.classList.toggle('ai-ready',AI.ready());return _v6nav(p)};
