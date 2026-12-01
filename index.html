@@ -1053,7 +1053,7 @@ const AUTH_LINK=(()=>{try{const h=new URLSearchParams((location.hash||'').replac
 //  When a future version changes the shape of the data, bump
 //  SCHEMA_VERSION and add a step to MIGRATIONS below.
 // ═════════════════════════════════════════════════════════════
-const APP_VERSION='6.12.0';
+const APP_VERSION='6.12.1';
 const SCHEMA_VERSION=6;
 const DB='trendos_v5';                 // local demo storage key (this browser only)
 const CFG_KEY='trendos_cloud_cfg';     // cloud settings saved in this browser (fallback when config.js is absent)
@@ -5293,7 +5293,7 @@ ${ed?`<button class="btn btn-primary btn-sm" style="margin-top:8px" onclick="sav
 <div class="form-row"><div class="form-group"><label class="form-label">Model for questions and writing</label><input id="ai-model" value="${esc(C.ai.model)}"></div>
 <div class="form-group"><label class="form-label">Model for reading Iqamas</label><input id="ai-vmodel" value="${esc(C.ai.visionModel)}"></div></div>
 <button class="btn btn-primary btn-sm" style="margin-top:8px" onclick="saveCfg6('ai',{enabled:document.getElementById('ai-on').checked,model:document.getElementById('ai-model').value.trim()||V6_DEF.ai.model,visionModel:document.getElementById('ai-vmodel').value.trim()||V6_DEF.ai.visionModel});toast('AI settings saved','ok');v6rerender()">Save</button></fieldset>
-${cloud?`<div class="divider"></div><p class="auth-note" style="margin-top:0">First set up the <b>trendos-api</b> server function (setup guide, part "AI and WhatsApp"), test it below, then switch AI on. The Claude API key is kept on the server (Supabase → Edge Functions → Secrets → <code>ANTHROPIC_API_KEY</code>), never in this app.</p><button class="btn btn-outline btn-sm" onclick="testServer(this)">Test the server function</button><div id="srv-status" class="auth-note"></div>`
+${cloud?`<div class="divider"></div><p class="auth-note" style="margin-top:0">First set up the <b>trendos-api</b> server function (setup guide, part "AI and WhatsApp"), test it below, then switch AI on. The AI key is kept on the server, never in this app: Supabase → Edge Functions → Secrets → <code>GEMINI_API_KEY</code> (Google AI Studio) or <code>ANTHROPIC_API_KEY</code> (Claude). For Gemini, type a Gemini model above, e.g. <code>gemini-3.5-flash-lite</code>.</p><button class="btn btn-outline btn-sm" onclick="testServer(this)">Test the server function</button><div id="srv-status" class="auth-note"></div>`
 :`<div class="divider"></div><div class="alert alert-warn" style="font-size:12.5px">Demo only: AI here uses your own Claude API key, saved in this browser on this device. With the cloud database the key is kept on the server instead.</div>
 <div class="form-group"><label class="form-label">Claude API key (this device only)</label><input type="password" id="ai-key" value="${AI.localKey()?'••••••••••••':''}" placeholder="sk-ant-…" autocomplete="off"></div>
 <div style="display:flex;gap:8px;margin-top:8px"><button class="btn btn-outline btn-sm" onclick="const v=document.getElementById('ai-key').value.trim();if(v&&!v.startsWith('•')){try{localStorage.setItem('trendos_ai_key',v)}catch(e){}toast('Key saved on this device','ok');v6rerender()}">Save key</button>${AI.localKey()?`<button class="btn btn-ghost btn-sm" onclick="try{localStorage.removeItem('trendos_ai_key')}catch(e){}toast('Key removed');v6rerender()">Remove key</button>`:''}</div>`}
@@ -7942,6 +7942,21 @@ ${cat?`<tr><td class="fw-bold">Catering <span class="badge badge-teal">food</spa
 };
 
 Object.assign(AR,{'Booked · agreed · occupied':'المحجوز · المتفق عليه · المشغول','Booked from provider':'محجوز من المؤجر','Agreed with customer':'متفق عليه مع العميل','Occupied today':'مشغول اليوم','Own camp and sub-lease':'السكن الخاص والإيجار من الباطن','Profit by place':'الربح حسب الموقع','Rooms booked from provider':'الغرف المحجوزة من المؤجر','Beds booked from provider':'الأسرّة المحجوزة من المؤجر','Rooms agreed with customer':'الغرف المتفق عليها مع العميل','Beds agreed with customer':'الأسرّة المتفق عليها مع العميل'});
+
+// ─── v6.12.1: server test names the real problem (old function, missing key, wrong model) ───
+const AI_PROV_NAME={gemini:'Gemini (Google AI Studio)',vertex:'Gemini (Google Cloud)',anthropic:'Claude'};
+testServer=async function(btn){
+  const out=document.getElementById('srv-status');btn.disabled=true;out.innerHTML='<span class="spin"></span> Checking…';
+  try{const s=await Api.call('status');const C=cfg6().ai||{};const mq=String(C.model||''),mv=String(C.visionModel||'');
+    let ai;
+    if(s.aiProvider===undefined)ai=s.ai?'<b style="color:var(--green)">ready (Claude)</b> — <span style="color:var(--red)">your server function is an older version that only knows Claude. Deploy the new trendos-api to use Gemini.</span>'
+      :'<b style="color:var(--red)">not set up</b> — your server function is an older version that only knows Claude. Deploy the new trendos-api (it adds Gemini), then add <code>GEMINI_API_KEY</code>.';
+    else if(!s.ai)ai='<b style="color:var(--red)">not set up</b> — add <code>GEMINI_API_KEY</code> (from aistudio.google.com) in Supabase → Edge Functions → Secrets'+(s.aiProvider&&s.aiProvider!=='gemini'?` (the server is set to use ${esc(AI_PROV_NAME[s.aiProvider]||s.aiProvider)})`:'')+'.';
+    else{const g=s.aiProvider!=='anthropic';const bad=[mq,mv].filter(m=>m&&(g?!/^gemini-/.test(m):!/^claude-/.test(m)));
+      ai=`<b style="color:var(--green)">ready</b> · ${esc(AI_PROV_NAME[s.aiProvider]||s.aiProvider)}${s.aiModel?' · model '+esc(s.aiModel):''}`+(bad.length?` — <span style="color:var(--red)">the model names above must start with “${g?'gemini-':'claude-'}”</span>`:'')}
+    out.innerHTML=`AI: ${ai} · WhatsApp: ${s.whatsapp?'<b style="color:var(--green)">ready</b>':'not set up (WA_TOKEN and WA_PHONE_ID secrets)'} · Users (set password / confirm email): ${s.users?'<b style="color:var(--green)">ready</b>':'not available'}${s.ai?' · AI calls today by you: '+(s.aiToday||0)+' of '+(s.aiLimit||'∞'):''}`;
+  }catch(e){out.innerHTML=`<span style="color:var(--red)">${esc(e.message)}</span>`}finally{btn.disabled=false}
+};
 
 Lang.apply();if(Lang.cur==='ar')trTree(document.body);(()=>{const b=document.getElementById('auth-lang');if(b)b.textContent=Lang.cur==='ar'?'English':'العربية'})();
 const _v6nav=nav;nav=function(p){if(p==='rates')p='companies';document.body.classList.toggle('ai-ready',AI.ready());return _v6nav(p)};
